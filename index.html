@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sổ sức khỏe bé Nâu</title>
 <meta name="claude:search" content="Sổ theo dõi một bé bọ ú (chuột lang) tên Nâu, chia ba trang: tổng thể với biểu đồ cân nặng và nhật ký kèm ảnh, y tế với các cột mốc bệnh và thuốc, chi phí với biểu đồ tròn theo danh mục. Ghi số gam, viết cập nhật, tải ảnh và nhập chi tiêu. Tông nâu cỏ khô có hình minh họa bé bọ ú.">
+<meta name="theme-color" content="#3f2515">
+<link rel="icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -61,6 +63,12 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,.filebtn:focus-w
 .filebtn input{position:absolute;width:1px;height:1px;opacity:0;min-height:0;padding:0}
 .prev{display:none;position:relative;width:96px}.prev img{width:96px;height:96px;object-fit:cover;border-radius:12px;display:block}
 .prev button{position:absolute;top:-8px;right:-8px;min-height:28px;padding:0 9px;border-radius:999px;font-size:13px;background:var(--card)}
+.brand-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.sync{background:rgba(255,255,255,.1);color:var(--cream);min-height:36px;padding:6px 14px;font-size:14px;font-weight:600;border-radius:999px}
+.sync i{width:9px;height:9px;border-radius:50%;background:#c9a227;display:inline-block}.sync.ok i{background:#8fd18a}.sync.err i{background:#ff7a5c}
+dialog{border:0;border-radius:18px;padding:22px;max-width:min(460px,92vw);background:var(--card);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.35)}
+dialog::backdrop{background:rgba(30,18,10,.5)}
+dialog ol{padding-left:20px;margin:6px 0 12px;font-size:14px;color:var(--mute)}dialog a{color:var(--brown)}
 .status{font-size:13px;color:var(--mute);min-height:18px}
 .feed{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
 .post{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;display:flex;flex-direction:column}
@@ -110,7 +118,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{padding:6px 4px;bord
 </head>
 <body>
 <header><div class="wrap">
- <div class="brand">Sổ sức khỏe bé Nâu</div>
+ <div class="brand-row"><div class="brand">Sổ sức khỏe bé Nâu</div><button type="button" class="sync" id="syncBtn" hidden><i id="syncDot"></i><span id="syncTxt">Lưu trên máy này</span></button></div>
  <nav class="tabs" aria-label="Điều hướng">
   <a href="#tong-the" data-tab="tong-the">Tổng thể</a><a href="#y-te" data-tab="y-te">Y tế</a><a href="#chi-phi" data-tab="chi-phi">Chi phí</a>
  </nav>
@@ -257,6 +265,15 @@ table{width:100%;border-collapse:collapse;font-size:14px}td{padding:6px 4px;bord
 </section>
 </main>
 
+<dialog id="ghDlg"><form id="ghForm" method="dialog">
+ <h2>Lưu dữ liệu lên GitHub</h2>
+ <ol><li>Tạo repo <b>riêng tư</b> tên <code>nau-data</code>.</li><li>Tạo <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">fine-grained token</a>, chỉ chọn repo nau-data, quyền <b>Contents: Read and write</b>.</li><li>Dán vào đây. Token chỉ lưu trên máy này.</li></ol>
+ <label>Tài khoản GitHub<input id="ghOwner" required autocomplete="off" placeholder="thoheohaman"></label>
+ <label>Repo dữ liệu<input id="ghRepo" required autocomplete="off" value="nau-data"></label>
+ <label>Token<input id="ghTok" type="password" required autocomplete="off" placeholder="github_pat_…"></label>
+ <div class="status" id="ghStatus"></div>
+ <div class="row"><button type="button" class="ghost" id="ghOff">Ngắt kết nối</button><button type="button" class="ghost" id="ghCancel">Đóng</button><button id="ghSave" style="margin-left:auto">Kết nối</button></div>
+</form></dialog>
 <script>
 {
 const $=s=>document.querySelector(s);
@@ -305,11 +322,37 @@ let db=null,assets=null,mode='local';
 const S={w:[],u:[],x:[]};const LS='nau-tracker-v2';
 const lsLoad=()=>{try{const o=JSON.parse(localStorage.getItem(LS)||'{}');S.w=o.w||[];S.u=o.u||[];S.x=o.x||[]}catch(e){}};
 const lsSave=()=>{try{localStorage.setItem(LS,JSON.stringify(S));return true}catch(e){return false}};
+/* ---------- GitHub sync ---------- */
+const GHK='nau-gh';let gh=null;try{gh=JSON.parse(localStorage.getItem(GHK)||'null')}catch(e){}
+const ghUrl=p=>'https://api.github.com/repos/'+encodeURIComponent(gh.owner)+'/'+encodeURIComponent(gh.repo)+'/contents/'+p;
+const ghH=(x)=>({Authorization:'Bearer '+gh.token,Accept:x||'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'});
+const b64e=u8=>{let s='';for(let i=0;i<u8.length;i+=8192)s+=String.fromCharCode(...u8.subarray(i,i+8192));return btoa(s)};
+const b64d=b=>new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g,'')),c=>c.charCodeAt(0)));
+const clean=d=>({w:Array.isArray(d.w)?d.w:[],u:Array.isArray(d.u)?d.u:[],x:Array.isArray(d.x)?d.x:[]});
+async function ghLoad(){const r=await fetch(ghUrl('data.json'),{headers:ghH(),cache:'no-store'});if(r.status===404)return{data:clean({}),sha:null};if(!r.ok)throw new Error('gh '+r.status);const j=await r.json();return{data:clean(JSON.parse(b64d(j.content))),sha:j.sha}}
+async function ghMutate(fn,msg){for(let i=0;i<3;i++){const{data,sha}=await ghLoad();fn(data);const body={message:msg,content:b64e(new TextEncoder().encode(JSON.stringify(data,null,1)))};if(sha)body.sha=sha;
+ const r=await fetch(ghUrl('data.json'),{method:'PUT',headers:ghH(),body:JSON.stringify(body)});if(r.ok){S.w=data.w;S.u=data.u;S.x=data.x;lsSave();renderAll();setSync('ok');return}if(r.status!==409&&r.status!==422)throw new Error('gh '+r.status)}throw new Error('conflict')}
+async function ghPhoto(blob,id){const path='photos/'+id+'.jpg',u8=new Uint8Array(await blob.arrayBuffer());
+ const r=await fetch(ghUrl(path),{method:'PUT',headers:ghH(),body:JSON.stringify({message:'Ảnh Nâu '+id,content:b64e(u8)})});if(!r.ok)throw new Error('gh '+r.status);return 'gh:'+path}
+const phCache={};
+async function ghImg(path){if(phCache[path])return phCache[path];const r=await fetch(ghUrl(path),{headers:ghH('application/vnd.github.raw')});if(!r.ok)throw 0;return phCache[path]=URL.createObjectURL(await r.blob())}
+function setSync(st,msg){const b=$('#syncBtn');b.hidden=mode==='db'||!!window.claude;b.className='sync'+(st==='ok'?' ok':st==='err'?' err':'');
+ $('#syncTxt').textContent=msg||(mode==='gh'?(st==='err'?'Lỗi đồng bộ GitHub':st==='busy'?'Đang đồng bộ…':'Đã lưu lên GitHub'):'Lưu trên máy này · bấm để nối GitHub')}
+async function ghStart(){mode='gh';setSync('busy');try{const{data}=await ghLoad();
+ const merge=(a,b,k)=>{const m=new Map();[...a,...b].forEach(r=>m.set(r[k],r));return[...m.values()]};
+ const local={w:S.w.map(w=>({...w,id:w.id||w.date})),u:S.u.map(u=>String(u.photo).startsWith('data:')?{...u,photo:''}:u),x:S.x};const need=local.w.some(w=>!data.w.some(d=>d.date===w.date))||local.u.some(u=>!data.u.some(d=>d.id===u.id))||local.x.some(x=>!data.x.some(d=>d.id===x.id));
+ if(need){await ghMutate(d=>{d.w=merge(d.w,local.w,'date');d.u=merge(d.u,local.u,'id');d.x=merge(d.x,local.x,'id')},'Gộp dữ liệu từ máy')}
+ else{S.w=data.w;S.u=data.u;S.x=data.x;lsSave();renderAll();setSync('ok')}}catch(e){setSync('err');throw e}}
+
 async function put(col,id,obj,key){
- if(mode==='db'){if(id)await db.collection(col).doc(id).set(obj);else await db.collection(col).add(obj)}
- else{obj.id=id||('l'+Date.now());const old=S[key];S[key]=old.filter(r=>r.id!==obj.id).concat(obj);if(!lsSave()){S[key]=old;throw new Error('full')}renderAll()}
+ if(mode==='db'){if(id)await db.collection(col).doc(id).set(obj);else await db.collection(col).add(obj);return}
+ obj.id=id||('l'+Date.now());
+ if(mode==='gh'){setSync('busy');try{await ghMutate(d=>{d[key]=d[key].filter(r=>r.id!==obj.id&&!(key==='w'&&r.date===obj.date)).concat(obj)},'Cập nhật '+col+' '+(obj.date||''))}catch(e){setSync('err');throw e}return}
+ const old=S[key];S[key]=old.filter(r=>r.id!==obj.id).concat(obj);if(!lsSave()){S[key]=old;throw new Error('full')}renderAll()
 }
-async function del(col,id,key){if(mode==='db')await db.collection(col).doc(id).delete();else{S[key]=S[key].filter(r=>r.id!==id);lsSave();renderAll()}}
+async function del(col,id,key){if(mode==='db')await db.collection(col).doc(id).delete();
+ else if(mode==='gh'){setSync('busy');try{await ghMutate(d=>{d[key]=d[key].filter(r=>r.id!==id)},'Xóa '+col)}catch(e){setSync('err')}}
+ else{S[key]=S[key].filter(r=>r.id!==id);lsSave();renderAll()}}
 
 function route(){const h=(location.hash||'#tong-the').slice(1),v=['tong-the','y-te','chi-phi'].includes(h)?h:'tong-the';
  document.querySelectorAll('[data-view]').forEach(s=>s.classList.toggle('on',s.dataset.view===v));
@@ -350,8 +393,9 @@ function draw(){
 const ro=new ResizeObserver(draw);ro.observe(chart);
 function renderFeed(){
  const u=S.u.slice().sort((a,b)=>(b.date+b.created)<(a.date+a.created)?-1:1);
- $('#feed').innerHTML=u.length?u.map(r=>{const src=safeUrl(r.photo);return '<article class="post">'+(src?'<img src="'+esc(src)+'" alt="Ảnh Nâu ngày '+vn(r.date)+'" loading="lazy">':'')+'<div><time>'+vn(r.date)+'/'+r.date.slice(0,4)+'</time><p>'+esc(r.text)+'</p></div><button class="ghost x" data-del-u="'+esc(r.id)+'">Xóa</button></article>'}).join('')
+ $('#feed').innerHTML=u.length?u.map(r=>{const gp=String(r.photo).startsWith('gh:photos/')?String(r.photo).slice(3):'',src=gp?'':safeUrl(r.photo);return '<article class="post">'+(src?'<img src="'+esc(src)+'" alt="Ảnh Nâu ngày '+vn(r.date)+'" loading="lazy">':gp?'<img data-gh="'+esc(gp)+'" alt="Ảnh Nâu ngày '+vn(r.date)+'">':'')+'<div><time>'+vn(r.date)+'/'+r.date.slice(0,4)+'</time><p>'+esc(r.text)+'</p></div><button class="ghost x" data-del-u="'+esc(r.id)+'">Xóa</button></article>'}).join('')
   :'<div class="empty">Chưa có cập nhật nào. Viết vài dòng hoặc thêm ảnh của Nâu ở trên.</div>';
+ if(gh)document.querySelectorAll('#feed img[data-gh]').forEach(im=>{const p=im.dataset.gh;if(/^photos\/[\w.-]+$/.test(p))ghImg(p).then(u=>{im.src=u}).catch(()=>{})});
 }
 
 function renderMed(){
@@ -397,18 +441,32 @@ $('#uFile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)
 $('#uClear').addEventListener('click',()=>{photo=null;$('#uFile').value='';$('#uPrev').style.display='none'});
 $('#uForm').addEventListener('submit',async e=>{e.preventDefault();const text=$('#uText').value.trim(),d=$('#uDate').value;if((!text&&!photo)||!isDate(d))return;
  $('#uStatus').textContent='Đang lưu…';
- try{let ph='';if(photo){if(mode==='db'){if(!assets){$('#uStatus').textContent='Không tải ảnh lên được ở chế độ này.';return}const a=await assets.upload(photo.blob);ph=a.url}else ph=photo.url}
+ try{let ph='';if(photo){if(mode==='db'){if(!assets){$('#uStatus').textContent='Không tải ảnh lên được ở chế độ này.';return}const a=await assets.upload(photo.blob);ph=a.url}else if(mode==='gh'){setSync('busy');ph=await ghPhoto(photo.blob,'p'+Date.now())}else ph=photo.url}
   await put('updates',null,{date:d,text:text.slice(0,2000),photo:ph,created:new Date().toISOString()},'u');
-  $('#uText').value='';$('#uClear').click();$('#uStatus').textContent='Đã lưu.'}catch(x){$('#uStatus').textContent=mode==='local'?'Bộ nhớ trình duyệt đầy, thử ảnh nhỏ hơn.':'Chưa lưu được, thử lại.'}});
+  $('#uText').value='';$('#uClear').click();$('#uStatus').textContent='Đã lưu.'}catch(x){$('#uStatus').textContent=mode==='local'?'Bộ nhớ trình duyệt đầy, thử ảnh nhỏ hơn.':'Chưa lưu được, thử lại.';if(mode==='gh')setSync('err')}});
 $('#xForm').addEventListener('submit',async e=>{e.preventDefault();const cat=($('#xCats input:checked')||{}).value,item=$('#xItem').value.trim(),amt=Math.round(+$('#xAmt').value),d=$('#xDate').value;
  if(!cat||!item||!(amt>=0)||!isDate(d))return;
  try{await put('expenses',null,{date:d,cat,item:item.slice(0,200),amt,created:new Date().toISOString()},'x');$('#xStatus').textContent='Đã lưu '+vnd(amt)+' vào '+cat;$('#xItem').value='';$('#xAmt').value=''}catch(x){$('#xStatus').textContent='Chưa lưu được, thử lại.'}});
 
 function renderAll(){renderTop();draw();renderFeed();renderMed();renderMoney()}
-lsLoad();renderAll();route();
+lsLoad();renderAll();route();setSync();
+if(gh&&gh.token)ghStart().catch(()=>{});
+$('#syncBtn').addEventListener('click',()=>{$('#ghOwner').value=gh?.owner||'';$('#ghRepo').value=gh?.repo||'nau-data';$('#ghTok').value='';$('#ghTok').required=!gh;$('#ghStatus').textContent=gh?'Đang nối với '+gh.owner+'/'+gh.repo+'. Để trống token nếu không đổi.':'';$('#ghDlg').showModal()});
+$('#ghCancel').addEventListener('click',()=>$('#ghDlg').close());
+$('#ghOff').addEventListener('click',()=>{gh=null;try{localStorage.removeItem(GHK)}catch(e){}mode='local';setSync();$('#ghDlg').close()});
+$('#ghForm').addEventListener('submit',async e=>{e.preventDefault();const prev=gh;
+ gh={owner:$('#ghOwner').value.trim(),repo:$('#ghRepo').value.trim(),token:$('#ghTok').value.trim()||prev?.token||''};
+ $('#ghStatus').textContent='Đang kiểm tra…';
+ try{const r=await fetch('https://api.github.com/repos/'+encodeURIComponent(gh.owner)+'/'+encodeURIComponent(gh.repo),{headers:ghH()});
+  if(!r.ok)throw new Error(r.status===404?'Không thấy repo, hoặc token chưa được cấp quyền cho repo này.':r.status===401?'Token không đúng hoặc đã hết hạn.':'GitHub báo lỗi '+r.status);
+  const j=await r.json();if(!j.private&&!confirmPublic){confirmPublic=true;throw new Error('Repo này đang công khai, ai cũng xem được dữ liệu. Bấm Kết nối lần nữa nếu vẫn muốn dùng.')}
+  localStorage.setItem(GHK,JSON.stringify(gh));await ghStart();$('#ghDlg').close()}catch(x){gh=prev;$('#ghStatus').textContent=x.message||'Chưa kết nối được.'}});
+let confirmPublic=false;
+if(location.hostname.endsWith('github.io')||location.protocol==='file:'){const l=document.createElement('link');l.rel='manifest';l.href='manifest.webmanifest';document.head.appendChild(l);
+ if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{})}
 
 (async()=>{try{
- if(!window.claude?.use)return;const d=await window.claude.use('db');if(!d)return;db=d;mode='db';S.w=[];S.u=[];S.x=[];renderAll();
+ if(!window.claude?.use)return;const d=await window.claude.use('db');if(!d)return;db=d;mode='db';gh=null;setSync();S.w=[];S.u=[];S.x=[];renderAll();
  try{assets=await window.claude.use('assets')}catch(e){assets=null}
  if(!assets)$('#uFileBtn').style.display='none';
  const tm=setTimeout(()=>{$('#wStatus').textContent='Chưa tải được dữ liệu đã lưu.'},10000);
