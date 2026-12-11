@@ -1,0 +1,25 @@
+{
+  "name": "so-suc-khoe-be-nau",
+  "productName": "Sổ sức khỏe bé Nâu",
+  "version": "1.0.0",
+  "description": "Sổ theo dõi sức khỏe bé bọ ú Nâu",
+  "main": "main.js",
+  "author": "Linh",
+  "scripts": {
+    "sync": "node -e \"const fs=require('fs');fs.mkdirSync('app',{recursive:true});for(const f of ['index.html','icon-512.png','icon-192.png'])fs.copyFileSync('../'+f,'app/'+f)\"",
+    "start": "npm run sync && electron .",
+    "dist": "npm run sync && electron-builder --win portable --x64"
+  },
+  "build": {
+    "appId": "vn.linh.nau-tracker",
+    "productName": "So suc khoe be Nau",
+    "files": ["main.js", "app/**"],
+    "win": { "target": "portable", "icon": "app/icon-512.png", "signAndEditExecutable": false },
+    "portable": { "artifactName": "SoSucKhoeBeNau.exe" },
+    "directories": { "output": "dist" }
+  },
+  "devDependencies": {
+    "electron": "33.4.11",
+    "electron-builder": "25.1.8"
+  }
+}
